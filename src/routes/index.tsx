@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import {
-  ASSETS, BALANCED_TARGET, initialState, buy, sell, moveSavings, tick, peso,
+  ASSETS, BALANCED_TARGET, maxQty, parseQty, initialState, buy, sell, moveSavings, tick, peso,
   portfolioValue, holdingsValue, unrealized, allocation, START_CASH, type State,
 } from "@/lib/sim";
 
@@ -66,7 +66,11 @@ function Index() {
         {tab === "home" && <Home s={s} total={total} totalPnl={totalPnl} go={setTab} onReset={() => {
           if (confirm("Reset all simulation progress back to ₱10,000?")) { setS(initialState()); toast("Simulation reset"); }
         }} />}
-        {tab === "invest" && <Invest s={s} onBuy={(sym, q) => apply(buy(s, sym, q), `Bought ${q} ${sym}`)}
+        {tab === "invest" && <Invest s={s} onBuy={(sym, q) => {
+          // "max" is resolved against the latest price, since prices move between tapping Max and Buy.
+          const n = q === "max" ? maxQty(s, sym) : q;
+          apply(buy(s, sym, n), `Bought ${+n.toFixed(4)} ${sym}`);
+        }}
           onSell={(sym, q) => apply(sell(s, sym, q), `Sold ${q} ${sym}`)} />}
         {tab === "savings" && <Savings s={s} setGoal={(g) => setS({ ...s, savingsGoal: g })}
           move={(a) => apply(moveSavings(s, a), a > 0 ? `Saved ${peso(a)}` : `Withdrew ${peso(-a)}`)} />}
@@ -147,10 +151,11 @@ const Stat = ({ label, v }: { label: string; v: string }) => (
   <div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="truncate font-semibold tabular-nums">{v}</p></div>
 );
 
-function Invest({ s, onBuy, onSell }: { s: State; onBuy: (sym: string, q: number) => void; onSell: (sym: string, q: number) => void }) {
+function Invest({ s, onBuy, onSell }: { s: State; onBuy: (sym: string, q: number | "max") => void; onSell: (sym: string, q: number) => void }) {
   const [sel, setSel] = useState<string | null>(null);
   const [qty, setQty] = useState("1");
-  const q = Number(qty);
+  const [isMax, setIsMax] = useState(false);
+  const q = parseQty(qty);
   return (
     <>
       <Card><p className="text-sm text-muted-foreground">Available virtual balance</p><p className="font-display text-2xl font-bold tabular-nums">{peso(s.cash)}</p></Card>
@@ -162,7 +167,7 @@ function Invest({ s, onBuy, onSell }: { s: State; onBuy: (sym: string, q: number
           const open = sel === a.symbol;
           return (
             <div key={a.symbol} className="rounded-2xl border border-border bg-card">
-              <button onClick={() => { setSel(open ? null : a.symbol); setQty("1"); }} className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-3 p-4 text-left">
+              <button onClick={() => { setSel(open ? null : a.symbol); setQty("1"); setIsMax(false); }} className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-3 p-4 text-left">
                 <div className="min-w-0"><p className="font-semibold">{a.symbol}</p><p className="truncate text-xs text-muted-foreground">{a.name}{h ? ` · ${+h.qty.toFixed(4)} units` : ""}</p></div>
                 <div className="text-right tabular-nums"><p className="font-semibold">{peso(p)}</p>
                   <p className={`text-xs ${chg >= 0 ? "text-gain" : "text-loss"}`}>{chg >= 0 ? "+" : ""}{(chg * 100).toFixed(2)}%</p></div>
@@ -171,12 +176,12 @@ function Invest({ s, onBuy, onSell }: { s: State; onBuy: (sym: string, q: number
                 <div className="border-t border-border p-4">
                   {h && <p className="mb-3 text-xs text-muted-foreground">Avg cost {peso(h.avgCost)} · P&L <Pnl v={(p - h.avgCost) * h.qty} /></p>}
                   <label className="text-xs text-muted-foreground" htmlFor={`q-${a.symbol}`}>Quantity</label>
-                  <input id={`q-${a.symbol}`} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)}
+                  <input id={`q-${a.symbol}`} inputMode="decimal" value={qty} onChange={(e) => { setQty(e.target.value); setIsMax(false); }}
                     className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-3 text-lg tabular-nums" />
                   <p className="mt-2 text-xs text-muted-foreground">Estimated: {peso((q || 0) * p)}</p>
                   <div className="mt-3 grid grid-cols-3 gap-2">
-                    <button onClick={() => setQty(String(Math.floor((s.cash / p) * 10000) / 10000))} className="rounded-lg border border-border py-3 text-sm">Max</button>
-                    <button onClick={() => onBuy(a.symbol, q)} className="rounded-lg bg-gain py-3 text-sm font-semibold text-background">Buy</button>
+                    <button onClick={() => { setQty(String(maxQty(s, a.symbol))); setIsMax(true); }} className="rounded-lg border border-border py-3 text-sm">Max</button>
+                    <button onClick={() => { onBuy(a.symbol, isMax ? "max" : q); setIsMax(false); }} className="rounded-lg bg-gain py-3 text-sm font-semibold text-background">Buy</button>
                     <button onClick={() => onSell(a.symbol, q)} disabled={!h} className="rounded-lg bg-loss py-3 text-sm font-semibold text-background disabled:opacity-40">Sell</button>
                   </div>
                 </div>

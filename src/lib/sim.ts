@@ -41,14 +41,25 @@ export function buy(s: State, symbol: string, qty: number): Result {
   const price = s.prices[symbol];
   if (price === undefined) return { ok: false, error: "Unknown asset" };
   if (!(qty > 0)) return { ok: false, error: "Enter a quantity above 0" };
-  const cost = r2(price * qty);
-  if (cost > s.cash + 1e-9) return { ok: false, error: "Not enough virtual balance" };
+  let cost = r2(price * qty);
+  // Allow sub-cent rounding differences (e.g. a "Max" buy) instead of rejecting them.
+  if (cost > s.cash && cost - s.cash < 0.01) cost = s.cash;
+  if (cost > s.cash) return { ok: false, error: "Not enough virtual balance" };
   const h = s.holdings[symbol] ?? { qty: 0, avgCost: 0 };
   const nq = h.qty + qty;
   const holding = { qty: nq, avgCost: (h.qty * h.avgCost + qty * price) / nq };
-  return { ok: true, state: { ...s, cash: r2(s.cash - cost), holdings: { ...s.holdings, [symbol]: holding },
+  return { ok: true, state: { ...s, cash: Math.max(0, r2(s.cash - cost)), holdings: { ...s.holdings, [symbol]: holding },
     txs: [{ id: newId(), time: Date.now(), kind: "buy", symbol, qty, price, amount: cost }, ...s.txs] } };
 }
+
+/** Largest quantity affordable at the current price (4 decimals). */
+export function maxQty(s: State, symbol: string): number {
+  const price = s.prices[symbol];
+  if (!price || s.cash <= 0) return 0;
+  return Math.floor((s.cash / price) * 10000) / 10000;
+}
+
+export const parseQty = (v: string) => Number(v.replace(/[,\s]/g, ""));
 
 export function sell(s: State, symbol: string, qty: number): Result {
   const price = s.prices[symbol];

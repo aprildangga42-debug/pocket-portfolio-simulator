@@ -24,3 +24,24 @@ describe("simulator", () => {
     expect(moveSavings(r.state, -4000).ok).toBe(false);
   });
 });
+
+import { maxQty, parseQty } from "../lib/sim";
+describe("buy fixes", () => {
+  it("buys max quantity even after price moves up slightly", () => {
+    const s = initialState(); s.prices["GOLD"] = 3150;
+    s.prices["GOLD"] = 3151.37;
+    const r = buy(s, "GOLD", maxQty(s, "GOLD"));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.state.cash).toBeGreaterThanOrEqual(0);
+  });
+  it("deducts quantity × price and records the trade", () => {
+    const s = initialState(); s.prices["PHBD"] = 102;
+    const r = buy(s, "PHBD", 10); if (!r.ok) throw new Error();
+    expect(r.state.cash).toBe(8980);
+    expect(r.state.holdings["PHBD"]?.qty).toBe(10);
+    expect(r.state.txs[0]?.amount).toBe(1020);
+  });
+  it("reads quantities typed with commas", () => {
+    expect(parseQty("1,000")).toBe(1000);
+  });
+});
