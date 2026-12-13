@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useSavedSimulation } from "@/hooks/use-saved-simulation";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import {
-  ASSETS, BALANCED_TARGET, maxQty, parseQty, initialState, buy, sell, moveSavings, tick, peso,
+  ASSETS, BALANCED_TARGET, maxQty, parseQty, initialState, buy, sell, moveSavings, peso,
   portfolioValue, holdingsValue, unrealized, allocation, START_CASH, type State,
 } from "@/lib/sim";
 
@@ -21,33 +22,22 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-const KEY = "gptapril2-state";
 type Tab = "home" | "invest" | "savings" | "history";
 
 function Index() {
-  const [s, setS] = useState<State>(initialState);
-  const [loaded, setLoaded] = useState(false);
+  const { state: s, loaded, warning, update } = useSavedSimulation();
   const [tab, setTab] = useState<Tab>("home");
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setS({ ...initialState(), ...(JSON.parse(raw) as State) });
-    } catch { /* ignore corrupt save */ }
-    setLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (!loaded) return;
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage unavailable */ }
-  }, [s, loaded]);
-  useEffect(() => {
-    const t = setInterval(() => setS((p) => tick(p)), 3000);
-    return () => clearInterval(t);
-  }, []);
-
-  const apply = (r: ReturnType<typeof buy>, msg: string) => {
-    if (r.ok) { setS(r.state); toast.success(msg); } else toast.error(r.error);
+  const apply = (change: (current: State) => ReturnType<typeof buy>, msg: string | ((next: State) => string)) => {
+    update((current) => {
+      const r = change(current);
+      if (r.ok) { toast.success(typeof msg === "string" ? msg : msg(r.state)); return r.state; }
+      toast.error(r.error);
+      return current;
+    });
   };
+
+  if (!s) return <div className="dark min-h-screen bg-background text-foreground font-sans"><div className="mx-auto max-w-md px-5 pt-6"><h1 className="font-display text-xl font-bold">GPTAPRIL <span className="text-primary">2.0</span></h1><p role={loaded ? "alert" : "status"} className="mt-4 text-sm text-muted-foreground">{warning ?? "Loading saved progress…"}</p></div></div>;
 
   const total = portfolioValue(s);
   const totalPnl = total - START_CASH;
@@ -63,17 +53,18 @@ function Index() {
           <span className="rounded-full border border-primary/40 px-3 py-1 text-xs text-primary">Balanced</span>
         </header>
 
+        {warning && <div role="alert" className="mx-4 mt-4 rounded-xl border border-loss p-4 text-sm text-loss">{warning}</div>}
         {tab === "home" && <Home s={s} total={total} totalPnl={totalPnl} go={setTab} onReset={() => {
-          if (confirm("Reset all simulation progress back to ₱10,000?")) { setS(initialState()); toast("Simulation reset"); }
+          if (confirm("Reset all simulation progress back to ₱10,000?")) { update(() => initialState()); toast("Simulation reset"); }
         }} />}
         {tab === "invest" && <Invest s={s} onBuy={(sym, q) => {
           // "max" is resolved against the latest price, since prices move between tapping Max and Buy.
-          const n = q === "max" ? maxQty(s, sym) : q;
-          apply(buy(s, sym, n), `Bought ${+n.toFixed(4)} ${sym}`);
+          apply((current) => buy(current, sym, q === "max" ? maxQty(current, sym) : q),
+            (next) => `Bought ${+(next.txs[0]?.qty ?? 0).toFixed(4)} ${sym}`);
         }}
-          onSell={(sym, q) => apply(sell(s, sym, q), `Sold ${q} ${sym}`)} />}
-        {tab === "savings" && <Savings s={s} setGoal={(g) => setS({ ...s, savingsGoal: g })}
-          move={(a) => apply(moveSavings(s, a), a > 0 ? `Saved ${peso(a)}` : `Withdrew ${peso(-a)}`)} />}
+          onSell={(sym, q) => apply((current) => sell(current, sym, q), `Sold ${q} ${sym}`)} />}
+        {tab === "savings" && <Savings s={s} setGoal={(g) => update((current) => ({ ...current, savingsGoal: g }))}
+          move={(a) => apply((current) => moveSavings(current, a), a > 0 ? `Saved ${peso(a)}` : `Withdrew ${peso(-a)}`)} />}
         {tab === "history" && <History s={s} />}
       </div>
 

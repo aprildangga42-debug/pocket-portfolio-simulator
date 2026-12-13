@@ -32,3 +32,5 @@ use the editor.
 ## Project rules
 - Simulation logic lives in src/lib/sim.ts as pure functions, tested in src/test/sim.test.ts — keeps P&L rules verifiable.
 - Progress is saved in the browser's localStorage (key gptapril2-state); no backend — the app is private and single-user.
+- AccountSession in src/lib/persistence.ts validates existing saves without rewriting them during load; failed reads prohibit writes to protect unknown data.
+- useSavedSimulation owns the current account reference and writes synchronously on changes, with lifecycle flushes and visible failures; P&L is derived from persisted prices and average costs to avoid duplicated totals.
