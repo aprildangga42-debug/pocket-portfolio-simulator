@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Simulation logic lives in src/lib/sim.ts as pure functions, tested in src/test/sim.test.ts — keeps P&L rules verifiable.
+- Progress is saved in the browser's localStorage (key gptapril2-state); no backend — the app is private and single-user.
